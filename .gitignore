@@ -1,0 +1,17 @@
+# arquivos gerados na compilacao do modulo
+*.o
+*.ko
+*.mod
+*.mod.c
+*.cmd
+.*.cmd
+Module.symvers
+modules.order
+.tmp_versions/
+
+# programas compilados
+usuario/urna_cli
+usuario/urna_stress
+
+.vscode/
+.DS_Store
