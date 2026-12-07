@@ -1,4 +1,4 @@
-# urna-so
+# Urna Eletrônica Virtual
 
 Projeto da disciplina de Sistemas Operacionais (BCC5002) - UTFPR Campo Mourão.
 
