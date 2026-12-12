@@ -1,5 +1,6 @@
 obj-m := urna.o
 urna-objs := urna_main.o
+ccflags-y := -I$(src)/../include
 
 KDIR := /lib/modules/$(shell uname -r)/build
 
