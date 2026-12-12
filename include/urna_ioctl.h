@@ -42,7 +42,7 @@ struct urna_stats{
 #define URNA_ABRIR _IO(URNA_MAGICO, 1)
 #define URNA_ENCERRAR _IO(URNA_MAGICO, 2)
 #define URNA_ZERAR _IO(URNA_MAGICO, 3)
-#define URNA_SET_CANDIDATOS _IO(URNA_MAGICO, 4, int)
-#define URNA_GET_STATS _IO(URNA_MAGICO, 5, struct urna_stats)
+#define URNA_SET_CANDIDATOS _IOW(URNA_MAGICO, 4, int)
+#define URNA_GET_STATS _IOR(URNA_MAGICO, 5, struct urna_stats)
 
 #endif
