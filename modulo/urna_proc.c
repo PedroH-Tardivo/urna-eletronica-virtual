@@ -23,10 +23,19 @@ Autor: Leonardo Hideki Gen Sato
 //O seq_file cuida de buffer e de ler em pedaços, por isso só usamos seq_printf
 static int urna_proc_mostrar(struct seq_file *m, void *v){
     struct urna_stats *s = &urna.stats;
+    s64 falta_ms;
+    long long restante = 0;
     int i;
 
     //Pega o lock para os números saírem consistentes
     if (mutex_lock_interruptible(&urna.lock)) return -ERESTARTSYS;
+
+    urna_verifica_prazo();
+	//Quanto falta para acabar o período, arredondado para cima
+	if (urna.estado == URNA_ABERTA && urna.periodo_s > 0) {
+		falta_ms = (s64)urna.periodo_s * 1000 - ktime_ms_delta(ktime_get(), urna.inicio);
+		restante = (falta_ms + 999) / 1000; //+999: arredonda para cima
+	}
 
     seq_printf(m, "estado: %s\n", urna_nome_estado(urna.estado));
     seq_printf(m, "candidatos: %d\n", urna.num_candidatos);
@@ -36,6 +45,7 @@ static int urna_proc_mostrar(struct seq_file *m, void *v){
     seq_printf(m, "aberturas: %llu abertos_agora: %llu\n", s->aberturas, s->abertos_agora);
     seq_printf(m, "leituras: %llu escritas: %llu ioctls: %llu\n", s->leituras, s->escritas, s->ioctls);
     seq_printf(m, "duracao_ms: %llu\n", s->duracao_ms);
+    seq_printf(m, "periodo_s: %d tempo_restante_s: %lld\n", urna.periodo_s, restante);
 
     //Só mostra o resultado com a urna fora de votação para não vazar a apuração parcial.
     //Posição 0 é o branco e de 1 até o N são os candidatos
@@ -49,8 +59,10 @@ static int urna_proc_mostrar(struct seq_file *m, void *v){
     return 0;
 }
 
-//Chamada quando alguém escreve no /proc/urna (echo ... > /proc/urna).
-//Comandos aceitos: "candidatos=N" e "zerar_stats". Devolve n (bytes consumidos) em sucesso
+//Configuração, um comando por vez:
+//echo candidatos=5 > /proc/urna
+//echo periodo=60 > /proc/urna
+//echo zerar_stats > /proc/urna
 static ssize_t urna_proc_escrever(struct file *f, const char __user *buf, size_t n, loff_t *pos){
     char texto[32];
     unsigned long long abertos;
@@ -64,11 +76,16 @@ static ssize_t urna_proc_escrever(struct file *f, const char __user *buf, size_t
     texto[n] = '\0'; //o texto vindo do usuário não tem '\0'
 
     if(mutex_lock_interruptible(&urna.lock)) return -ERESTARTSYS;
+    urna_verifica_prazo();
 
     if(sscanf(texto, "candidatos=%d", &valor) == 1){
         //A função valida estado e limites. Em sucesso, devolve n para o write terminar certo
         ret = urna_mudar_candidatos(valor);
         if (ret == 0) ret = n;
+    } else if (sscanf(texto, "periodo=%d", &valor) == 1) {
+		ret = urna_mudar_periodo(valor);
+		if (ret == 0)
+			ret = n;
     } else if (sysfs_streq(texto, "zerar_stats")){ //sysfs_streq ignora o '\n' do echo
         //abertos_agora não é um contador de histórico: é quantos arquivos estão abertos agora.
         //Zerar ele faria o release descontar abaixo de zero, por isso é preservado

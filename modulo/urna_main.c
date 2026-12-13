@@ -28,7 +28,7 @@ MODULE_PARM_DESC(max_eleitores, "numero de eleitores (1 a 1000000)");
 
 static int periodo;
 module_param(periodo, int, 0444);
-	MODULE_PARAM_DESC(periodo, "duracao da votacao	em segundos (0 siginifica sem limite)");
+	MODULE_PARM_DESC(periodo, "duracao da votacao em segundos (0 = sem limite)");
 
 //Chamada a cada open("/dev/urna")
 static int urna_open(struct inode *inode, struct file *f)
