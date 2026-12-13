@@ -61,7 +61,7 @@ long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
 
         //Zera a contagem por candidato e o registro de quem já tinha votado
         //para liberar o voto de novo na próxima votação
-        memset(urna.votos, 0, sizeof(urna.voto));
+        memset(urna.votos, 0, sizeof(urna.votos));
         bitmap_zero(urna.eleitores, urna.max_eleitores);
         urna.estado = URNA_FECHADA;
         pr_info("urna: votos zerados\n");

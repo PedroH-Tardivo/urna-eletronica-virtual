@@ -8,7 +8,7 @@ Autor: Leonardo Hideki Gen Sato
 #ifndef URNA_IOCTL_H
 #define URNA_IOCTL_H
 
-#ifndef __KERNEL__
+#if defined(__KERNEL__) || defined(MODULE)
 #include <linux/ioctl.h>
 #else
 #include <sys/ioctl.h>
