@@ -25,8 +25,15 @@ static int max_eleitores = 100000;
 module_param(max_eleitores, int, 0444);
 MODULE_PARM_DESC(max_eleitores, "numero de eleitores (1 a 1000000)");
 
+//Funções que o kernel chama quando alguém usa o /dev/urna
+static const struct file_operations urna_fops = {
+	.owner = THIS_MODULE, //rmmod é recusado com o /dev/urna aberto
+};
+
 static int __init urna_init(void)
 {
+	int ret;
+
 	if (candidatos < 2 || candidatos > MAX_CANDIDATOS) {
 		pr_err("urna: candidatos tem que ser de 2 a %d\n", MAX_CANDIDATOS);
 		return -EINVAL;
@@ -46,13 +53,54 @@ static int __init urna_init(void)
 	if (!urna.eleitores)
 		return -ENOMEM;
 
-	pr_info("urna: modulo carregado, %d candidatos e %d eleitores\n",
-		candidatos, max_eleitores);
+	//Pede ao kernel um major livre, com 1 minor
+	ret = alloc_chrdev_region(&urna.devnum, 0, 1, "urna"); //0: primeiro minor; 1: quantos
+	if (ret < 0)
+		goto erro_bitmap;
+
+	//Liga o major/minor às nossas funções
+	cdev_init(&urna.cdev, &urna_fops);
+	urna.cdev.owner = THIS_MODULE;
+	ret = cdev_add(&urna.cdev, urna.devnum, 1); //daqui em diante o open já pode chegar
+	if (ret < 0)
+		goto erro_regiao;
+
+	//Classe + device fazem o udev criar o /dev/urna
+	urna.classe = class_create("urna"); //desde o kernel 6.4 recebe só o nome
+	if (IS_ERR(urna.classe)) {
+		ret = PTR_ERR(urna.classe);
+		goto erro_cdev;
+	}
+
+	urna.dispositivo = device_create(urna.classe, NULL, urna.devnum, NULL, "urna");
+	if (IS_ERR(urna.dispositivo)) {
+		ret = PTR_ERR(urna.dispositivo);
+		goto erro_classe;
+	}
+
+	pr_info("urna: carregada, major %d minor %d, %d candidatos e %d eleitores\n",
+		MAJOR(urna.devnum), MINOR(urna.devnum), candidatos, max_eleitores);
 	return 0;
+
+	//Se algo falhou, desfaz só o que já foi feito, na ordem inversa
+erro_classe:
+	class_destroy(urna.classe);
+erro_cdev:
+	cdev_del(&urna.cdev);
+erro_regiao:
+	unregister_chrdev_region(urna.devnum, 1);
+erro_bitmap:
+	bitmap_free(urna.eleitores);
+	return ret;
 }
 
 static void __exit urna_exit(void)
 {
+	//Ordem inversa do init
+	device_destroy(urna.classe, urna.devnum);
+	class_destroy(urna.classe);
+	cdev_del(&urna.cdev);
+	unregister_chrdev_region(urna.devnum, 1);
 	bitmap_free(urna.eleitores);
 	pr_info("urna: modulo removido\n");
 }
