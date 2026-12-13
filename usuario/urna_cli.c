@@ -22,6 +22,7 @@ static void uso(void)
 	printf("  apurar [--nb]\n");
 	printf("  abrir | encerrar | zerar\n");
 	printf("  candidatos N\n");
+	printf("  periodo SEGUNDOS          (0 = sem limite)\n");
 	printf("  stats\n");
 	printf("  ioctl_invalido            (teste: comando que nao existe)\n");
 }
@@ -76,7 +77,7 @@ static int apurar(int sem_esperar)
 	return 0;
 }
 
-//Manda um comando ioctl, arg é NULL ou aponta para um int
+//Manda um comando ioctl; arg é NULL ou aponta para um int
 static int comando(unsigned long cmd, int *arg, const char *nome)
 {
 	int fd = abrir_dispositivo(O_RDONLY);
@@ -140,6 +141,10 @@ int main(int argc, char *argv[])
 	if (strcmp(argv[1], "candidatos") == 0 && argc == 3) {
 		n = atoi(argv[2]);
 		return comando(URNA_SET_CANDIDATOS, &n, "candidatos"); //manda o endereço de n
+	}
+	if (strcmp(argv[1], "periodo") == 0 && argc == 3) {
+		n = atoi(argv[2]);
+		return comando(URNA_SET_PERIODO, &n, "periodo");
 	}
 	if (strcmp(argv[1], "stats") == 0)
 		return stats();
