@@ -9,6 +9,7 @@ Autor: Pedro Tardivo
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/bitmap.h>
+#include <linux/uaccess.h> //copy_from_user
 #include "urna_internal.h"
 
 MODULE_LICENSE("GPL");
@@ -45,11 +46,61 @@ static int urna_release(struct inode *inode, struct file *f)
 	return 0;
 }
 
+//Voto: o usuário escreve "ELEITOR CANDIDATO", ex: echo "42 3" > /dev/urna
+static ssize_t urna_write(struct file *f, const char __user *buf,
+			  size_t n, loff_t *pos)
+{
+	char texto[32];
+	int eleitor, candidato;
+	char sobra; //pega o lixo depois dos números
+	int lidos = 0; //n inválido: fica 0 e dá -EINVAL
+	ssize_t ret;
+
+	//Copia o texto do processo para o kernel e separa os dois números
+	if (n > 0 && n < sizeof(texto)) { //sobra 1 byte para o '\0'
+		if (copy_from_user(texto, buf, n)) //devolve quantos bytes NÃO copiou
+			return -EFAULT;
+		texto[n] = '\0'; //copy_from_user não põe o '\0'
+		lidos = sscanf(texto, "%d %d %c", &eleitor, &candidato, &sobra); //lixo no fim: 3
+	}
+
+	if (mutex_lock_interruptible(&urna.lock))
+		return -ERESTARTSYS;
+	urna.stats.escritas++; //conta até os votos recusados
+
+	if (lidos != 2) {
+		urna.stats.recusa_formato++;
+		ret = -EINVAL; //perror: Invalid argument
+	} else if (urna.estado != URNA_ABERTA) {
+		urna.stats.recusa_fechada++;
+		ret = -EPERM; //perror: Operation not permitted
+	} else if (eleitor < 1 || eleitor > urna.max_eleitores) {
+		urna.stats.recusa_eleitor++;
+		ret = -ERANGE; //perror: Numerical result out of range
+	} else if (candidato < 0 || candidato > urna.num_candidatos) {
+		urna.stats.recusa_candidato++;
+		ret = -EDOM; //perror: Numerical argument out of domain
+	} else if (test_and_set_bit(eleitor - 1, urna.eleitores)) { //liga e devolve o bit antigo
+		//O bit já era 1: esse eleitor já votou
+		urna.stats.recusa_duplicado++;
+		ret = -EEXIST; //perror: File exists
+	} else {
+		urna.votos[candidato]++; //candidato 0 = branco
+		urna.stats.votos_validos++;
+		ret = n; //usou todos os n bytes (senão o echo reenvia)
+	}
+
+	mutex_unlock(&urna.lock);
+	return ret;
+}
+
+
 //Funções que o kernel chama quando alguém usa o /dev/urna
 static const struct file_operations urna_fops = {
 	.owner = THIS_MODULE, //rmmod é recusado com o /dev/urna aberto
 	.open = urna_open,
 	.release = urna_release,
+	.write = urna_write,
 	.unlocked_ioctl = urna_ioctl,
 };
 
