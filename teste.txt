@@ -1,0 +1,10 @@
+make -C modulo
+sudo rmmod urna; sudo insmod modulo/urna.ko
+echo candidatos=5 | sudo tee /proc/urna
+grep candidatos /proc/urna
+echo candidatos=11 | sudo tee /proc/urna
+echo bobagem | sudo tee /proc/urna
+sudo usuario/urna_cli abrir
+echo candidatos=3 | sudo tee /proc/urna
+echo zerar_stats | sudo tee /proc/urna
+grep -E 'aberturas|ioctls' /proc/urna

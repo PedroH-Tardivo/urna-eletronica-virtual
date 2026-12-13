@@ -1,8 +1,11 @@
 /*
 Descrição: Cria o arquivo /proc/urna, que mostra o estado da urna em texto: estado atual,
 número de candidatos, contadores de uso, recusas por motivo e, quando a votação não está
-aberta, a contagem de votos por candidato. O arquivo é somente leitura (cat /proc/urna).
+aberta, a contagem de votos por candidato (cat /proc/urna).
 Enquanto a votação está aberta, a contagem fica escondida para não revelar resultado parcial.
+O arquivo também aceita escrita, só pelo root:
+    echo "candidatos=N" > /proc/urna    muda o número de candidatos (só com a urna fechada)
+    echo "zerar_stats" > /proc/urna     zera os contadores de uso
 
 Autor: Leonardo Hideki Gen Sato
 */
@@ -12,6 +15,8 @@ Autor: Leonardo Hideki Gen Sato
 #include <linux/mutex.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h> //seq_printf e single_open
+#include <linux/string.h>   //memset e sysfs_streq
+#include <linux/uaccess.h>  //copy_from_user
 #include "urna_internal.h"
 
 //Chamada a cada leitura do /proc/urna: monta o texto que o cat vai mostrar.
@@ -32,7 +37,7 @@ static int urna_proc_mostrar(struct seq_file *m, void *v){
     seq_printf(m, "leituras: %llu escritas: %llu ioctls: %llu\n", s->leituras, s->escritas, s->ioctls);
     seq_printf(m, "duracao_ms: %llu\n", s->duracao_ms);
 
-    //Só mostra o resultado com a urna fora de votação para não vazar a apuração parcial. 
+    //Só mostra o resultado com a urna fora de votação para não vazar a apuração parcial.
     //Posição 0 é o branco e de 1 até o N são os candidatos
     if(urna.estado != URNA_ABERTA){
         seq_printf(m, "votos: branco=%lu", urna.votos[0]);
@@ -44,23 +49,59 @@ static int urna_proc_mostrar(struct seq_file *m, void *v){
     return 0;
 }
 
+//Chamada quando alguém escreve no /proc/urna (echo ... > /proc/urna).
+//Comandos aceitos: "candidatos=N" e "zerar_stats". Devolve n (bytes consumidos) em sucesso
+static ssize_t urna_proc_escrever(struct file *f, const char __user *buf, size_t n, loff_t *pos){
+    char texto[32];
+    unsigned long long abertos;
+    int valor;
+    ssize_t ret = n;
+
+    //Rejeita vazio e textos grandes demais (precisa sobrar espaço para o '\0')
+    if(n == 0 || n >= sizeof(texto)) return -EINVAL;
+    //Copia antes de pegar o lock, pois copy_from_user pode dormir
+    if(copy_from_user(texto, buf, n)) return -EFAULT;
+    texto[n] = '\0'; //o texto vindo do usuário não tem '\0'
+
+    if(mutex_lock_interruptible(&urna.lock)) return -ERESTARTSYS;
+
+    if(sscanf(texto, "candidatos=%d", &valor) == 1){
+        //A função valida estado e limites. Em sucesso, devolve n para o write terminar certo
+        ret = urna_mudar_candidatos(valor);
+        if (ret == 0) ret = n;
+    } else if (sysfs_streq(texto, "zerar_stats")){ //sysfs_streq ignora o '\n' do echo
+        //abertos_agora não é um contador de histórico: é quantos arquivos estão abertos agora.
+        //Zerar ele faria o release descontar abaixo de zero, por isso é preservado
+        abertos = urna.stats.abertos_agora;
+        memset(&urna.stats, 0, sizeof(urna.stats));
+        urna.stats.abertos_agora = abertos;
+    } else{
+        ret = -EINVAL;
+    }
+
+    mutex_unlock(&urna.lock);
+    return ret;
+}
+
 //Chamada no open do /proc/urna. single_open serve para arquivos pequenos em que a função de mostrar gera tudo de uma vez
 static int urna_proc_abrir(struct inode *inode, struct file *f)
 {
     return single_open(f, urna_proc_mostrar, NULL);
 }
 
-//Funções que o kernel chama no /proc/urna. É apenas para leitura, por isso n tem escrita
+//Funções que o kernel chama no /proc/urna (proc_ops, e não file_operations, desde o kernel 5.6)
 static const struct proc_ops urna_proc_ops = {
     .proc_open = urna_proc_abrir,
     .proc_read = seq_read,
+    .proc_write = urna_proc_escrever,
     .proc_lseek = seq_lseek,
     .proc_release = single_release, //libera o que o single_open alocou
 };
 
 //Cria o /proc/urna. Chamada no init do módulo
 int urna_proc_criar(void){
-    if(!proc_create("urna", 0644, NULL, &urna_proc_ops)) return -ENOMEM;//A permissão de escrita é apenas para o root escrever
+    //0644: todos leem, só o root escreve
+    if(!proc_create("urna", 0644, NULL, &urna_proc_ops)) return -ENOMEM;
     return 0;
 }
 
