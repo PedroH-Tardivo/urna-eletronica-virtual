@@ -46,6 +46,51 @@ static int urna_release(struct inode *inode, struct file *f)
 	return 0;
 }
 
+//Apuração: devolve o resultado em texto, ex: cat /dev/urna
+static ssize_t urna_read(struct file *f, char __user *buf, //__user: endereço do processo
+			 size_t n, loff_t *pos)
+{
+	char texto[512]; //o scnprintf nunca passa desse tamanho
+	int tam = 0; //bytes já escritos em texto
+	unsigned long total = 0;
+	unsigned long permil;
+	int i;
+
+	if (mutex_lock_interruptible(&urna.lock))
+		return -ERESTARTSYS;
+	if (*pos == 0) //um cat conta uma vez, não por pedaço
+		urna.stats.leituras++;
+
+	for (i = 0; i <= urna.num_candidatos; i++) //<=: soma os brancos (0) também
+		total += urna.votos[i];
+
+	tam += scnprintf(texto + tam, sizeof(texto) - tam, "ESTADO: %s\nTOTAL: %lu\n",
+			 urna_nome_estado(urna.estado), total);
+
+	if (urna.estado == URNA_ABERTA) {
+		//Resultado parcial é sigiloso, como numa urna de verdade
+		tam += scnprintf(texto + tam, sizeof(texto) - tam, //devolve o que escreveu
+				 "(resultado so depois de encerrar)\n");
+	} else {
+		//Porcentagem com inteiros: permil = votos * 1000 / total
+		for (i = 0; i <= urna.num_candidatos; i++) {
+			permil = total ? urna.votos[i] * 1000 / total : 0; //sem float no kernel
+			if (i == 0)
+				tam += scnprintf(texto + tam, sizeof(texto) - tam,
+						 "BRANCOS: %lu (%lu.%lu%%)\n", //%% vira %
+						 urna.votos[i], permil / 10, permil % 10);
+			else
+				tam += scnprintf(texto + tam, sizeof(texto) - tam,
+						 "CANDIDATO %d: %lu (%lu.%lu%%)\n",
+						 i, urna.votos[i], permil / 10, permil % 10);
+		}
+	}
+	mutex_unlock(&urna.lock);
+
+	//Copia a partir de *pos e avança *pos; quando acabar devolve 0
+	return simple_read_from_buffer(buf, n, pos, texto, tam); //faz o copy_to_user
+}
+
 //Voto: o usuário escreve "ELEITOR CANDIDATO", ex: echo "42 3" > /dev/urna
 static ssize_t urna_write(struct file *f, const char __user *buf,
 			  size_t n, loff_t *pos)
@@ -100,6 +145,7 @@ static const struct file_operations urna_fops = {
 	.owner = THIS_MODULE, //rmmod é recusado com o /dev/urna aberto
 	.open = urna_open,
 	.release = urna_release,
+	.read = urna_read,
 	.write = urna_write,
 	.unlocked_ioctl = urna_ioctl,
 };
