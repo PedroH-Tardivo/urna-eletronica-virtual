@@ -9,6 +9,7 @@ Significado dos erros no padrão POSix:
 -EBUSY: Dispositivo já está sendo utilizado
 -EINVAL: Parâmetros inválidos
 -ENOTTY: Comando não conhecido ou que não tem no driver
+-EFAULT: falah ao copiar dados entre kernel e espaço de usuário
 Autor: Leonardo Hideki Gen Sato
 */
 
@@ -18,10 +19,32 @@ Autor: Leonardo Hideki Gen Sato
 #include <linux/errno.h>
 #include <linux/ktime.h>
 #include <linux/mutex.h>
+#include <linux/uaccess.h>
 #include "urna_internal.h"
 
+//Altera o número de candidatos. Por isso, quemc hama já deve ter pegado o mutex
+int urna_mudar_candidatos(int n){
+    //A quantidade de candidatos só pode ser alterada com a urna fechada
+    if(urna.estado != URNA_FECHADA){
+        return -EBUSY;
+    }
+    if(n < 2 || n > MAX_CANDIDATOS){
+        return -EINVAL;
+    }
+
+    urna.num_candidatos = n;
+    return 0;
+}
+
 long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
+    struct urna_stats copia; //guarda as estatísticas do momento na pilha do kernel
+    int valor = 0;
     long retorno = 0;
+
+    //A cópia vem antes do lock pois, se a página não está na memória, pode acabar dormindo esperando o disco enquanto segura o mutex
+    if(comando == URNA_SET_CANDIDATOS){
+        if(copy_from_user(&valor, (int __user *)arg, sizeof(valor))) return -EFAULT;
+    }
 
     if(mutex_lock_interruptible(&urna.lock)) return -ERESTARTSYS;
     //Contador do número de chamadas (mesmo se for comando inválido)
@@ -66,11 +89,27 @@ long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
         urna.estado = URNA_FECHADA;
         pr_info("urna: votos zerados\n");
         break;
+
+    case URNA_SET_CANDIDATOS:
+        //Valor copiado do usuário no começo
+        retorno = urna_mudar_candidatos(valor);
+        break;
+
+    case URNA_GET_STATS:
+        //Copia dos valores dentro do lock para garantir que eles sejam consistentes
+        copia = urna.stats;
+        break;
     
     default:
         retorno = -ENOTTY;
     }
 
     mutex_unlock(&urna.lock);
+
+    //Só devolve pro usuário depois de soltar o lock pq a cópia pode dormir
+    if(retorno == 0 && comando == URNA_GET_STATS){
+        if(copy_to_user((struct urna_stats __user *)arg, &copia, sizeof(copia))) retorno = -EFAULT;
+    }
+
     return retorno;
 }

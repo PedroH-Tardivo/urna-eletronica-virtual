@@ -55,6 +55,7 @@ static inline const char *urna_nome_estado(enum urna_estado e)
 
 //Funções do urna_ctl.c
 long urna_ioctl(struct file *f, unsigned int cmd, unsigned long arg);
+int urna_mudar_candidatos(int n);
 
 //Funções do urna_proc.c
 int urna_proc_criar(void);
