@@ -26,6 +26,10 @@ static int max_eleitores = 100000;
 module_param(max_eleitores, int, 0444);
 MODULE_PARM_DESC(max_eleitores, "numero de eleitores (1 a 1000000)");
 
+static int periodo;
+module_param(periodo, int, 0444);
+	MODULE_PARAM_DESC(periodo, "duracao da votacao	em segundos (0 siginifica sem limite)");
+
 //Chamada a cada open("/dev/urna")
 static int urna_open(struct inode *inode, struct file *f)
 {
@@ -58,6 +62,7 @@ static ssize_t urna_read(struct file *f, char __user *buf, //__user: endereço d
 
 	if (mutex_lock_interruptible(&urna.lock))
 		return -ERESTARTSYS;
+	urna_verifica_prazo();
 	if (*pos == 0) //um cat conta uma vez, não por pedaço
 		urna.stats.leituras++;
 
@@ -162,10 +167,15 @@ static int __init urna_init(void)
 		pr_err("urna: max_eleitores tem que ser de 1 a 1000000\n");
 		return -EINVAL;
 	}
+	if(periodo < 0 || periodo > MAX_PERIODO){
+		pr_err("urna: periodo tem que ser de 0 a %d segundos\n",  MAX_PERIODO);
+		return -EINVAL;
+	}
 
 	urna.estado = URNA_FECHADA;
 	urna.num_candidatos = candidatos;
 	urna.max_eleitores = max_eleitores;
+	urna.periodo_s = periodo;
 	mutex_init(&urna.lock);
 
 	//Um bit por eleitor, todos começam em 0 (não votou)

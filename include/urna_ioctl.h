@@ -43,5 +43,6 @@ struct urna_stats{
 #define URNA_ZERAR _IO(URNA_MAGICO, 3)
 #define URNA_SET_CANDIDATOS _IOW(URNA_MAGICO, 4, int)
 #define URNA_GET_STATS _IOR(URNA_MAGICO, 5, struct urna_stats)
+#define URNA_SET_PERIODO _IOW(URNA_MAGICO, 6, int)
 
 #endif

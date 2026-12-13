@@ -36,19 +36,46 @@ int urna_mudar_candidatos(int n){
     return 0;
 }
 
+//Muda o período de votação. Tem que ser chamada com o mutex pego.
+int urna_mudar_periodo(int segundos){
+    if(urna.estado != URNA_FECHADA) return -EBUSY;
+    if(segundos < 0 || segundos > MAX_PERIODO) return -EINVAL;
+    urna.periodo_s = segundos;
+    return 0;
+}
+
+//Confere se o período de votação já acabou e, se acabou, encerra.
+//Não usamos timer: toda função que mexe na urna chama esta antes,
+//com o mutex pego.
+void urna_verifica_prazo(void)
+{
+	s64 passou_ms;
+	if (urna.estado != URNA_ABERTA || urna.periodo_s == 0)
+		return;
+	passou_ms = ktime_ms_delta(ktime_get(), urna.inicio); //ktime_get: tempo desde o boot
+	if (passou_ms >= (s64)urna.periodo_s * 1000) { //s64 antes de multiplicar para não estourar
+		urna.estado = URNA_ENCERRADA;
+		urna.fim = ktime_add_ms(urna.inicio, (u64)urna.periodo_s * 1000); //prazo exato
+		urna.stats.duracao_ms = (u64)urna.periodo_s * 1000;
+		pr_info("urna: periodo de votacao acabou\n");
+	}
+}
+
+
 long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
     struct urna_stats copia; //guarda as estatísticas do momento na pilha do kernel
     int valor = 0;
     long retorno = 0;
 
     //A cópia vem antes do lock pois, se a página não está na memória, pode acabar dormindo esperando o disco enquanto segura o mutex
-    if(comando == URNA_SET_CANDIDATOS){
+    if (comando == URNA_SET_CANDIDATOS || comando == URNA_SET_PERIODO) {
         if(copy_from_user(&valor, (int __user *)arg, sizeof(valor))) return -EFAULT;
     }
 
     if(mutex_lock_interruptible(&urna.lock)) return -ERESTARTSYS;
     //Contador do número de chamadas (mesmo se for comando inválido)
     urna.stats.ioctls ++;
+    urna_verifica_prazo();
 
     switch (comando){
     case URNA_ABRIR:
@@ -94,6 +121,10 @@ long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
         //Valor copiado do usuário no começo
         retorno = urna_mudar_candidatos(valor);
         break;
+
+    case URNA_SET_PERIODO:
+		retorno = urna_mudar_periodo(valor);
+		break;
 
     case URNA_GET_STATS:
         //Copia dos valores dentro do lock para garantir que eles sejam consistentes

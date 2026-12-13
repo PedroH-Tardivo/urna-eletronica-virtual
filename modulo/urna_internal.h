@@ -16,6 +16,7 @@ Autor: Pedro Tardivo
 #include "urna_ioctl.h"
 
 #define MAX_CANDIDATOS 10
+#define MAX_PERIODO 86400
 
 enum urna_estado {
 	URNA_FECHADA,
@@ -33,6 +34,7 @@ struct urna {
 	struct urna_stats stats;
 	ktime_t inicio;                           //quando abriu
 	ktime_t fim;                              //quando encerrou
+	int periodo_s;							  //duração máxima (se for 0 significa que é sem limite)
 
 	//O que o init cria e o exit destrói
 	dev_t devnum;
@@ -56,6 +58,8 @@ static inline const char *urna_nome_estado(enum urna_estado e)
 //Funções do urna_ctl.c
 long urna_ioctl(struct file *f, unsigned int cmd, unsigned long arg);
 int urna_mudar_candidatos(int n);
+int urna_mudar_periodo(int segundos);
+void urna_verifica_prazo(void);
 
 //Funções do urna_proc.c
 int urna_proc_criar(void);
