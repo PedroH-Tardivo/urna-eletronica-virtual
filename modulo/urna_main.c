@@ -117,6 +117,7 @@ static ssize_t urna_write(struct file *f, const char __user *buf,
 	if (mutex_lock_interruptible(&urna.lock))
 		return -ERESTARTSYS;
 	urna.stats.escritas++; //conta até os votos recusados
+	urna_verifica_prazo();
 
 	if (lidos != 2) {
 		urna.stats.recusa_formato++;
