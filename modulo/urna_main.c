@@ -25,9 +25,31 @@ static int max_eleitores = 100000;
 module_param(max_eleitores, int, 0444);
 MODULE_PARM_DESC(max_eleitores, "numero de eleitores (1 a 1000000)");
 
+//Chamada a cada open("/dev/urna")
+static int urna_open(struct inode *inode, struct file *f)
+{
+	if (mutex_lock_interruptible(&urna.lock)) //se chegar um sinal (Ctrl+C) na espera, desiste
+		return -ERESTARTSYS; //o kernel refaz a chamada ou devolve EINTR
+	urna.stats.aberturas++;
+	urna.stats.abertos_agora++; //o release desconta
+	mutex_unlock(&urna.lock);
+	return 0;
+}
+
+//Chamada quando o último close do arquivo acontece
+static int urna_release(struct inode *inode, struct file *f)
+{
+	mutex_lock(&urna.lock); //sem _interruptible: o release não pode falhar
+	urna.stats.abertos_agora--;
+	mutex_unlock(&urna.lock);
+	return 0;
+}
+
 //Funções que o kernel chama quando alguém usa o /dev/urna
 static const struct file_operations urna_fops = {
 	.owner = THIS_MODULE, //rmmod é recusado com o /dev/urna aberto
+	.open = urna_open,
+	.release = urna_release,
 };
 
 static int __init urna_init(void)
