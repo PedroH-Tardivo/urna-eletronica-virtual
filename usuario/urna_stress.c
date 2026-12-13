@@ -1,5 +1,5 @@
 /*
-Descrição: Teste de carga com vários processos votando ao mesmo tempo.
+Descrição: Teste de carga que confere o total de votos pela apuração e pelas estatísticas.
 Exemplo: ./urna_stress 4 25000
 
 Autor: Guilherme Fiuza
@@ -38,15 +38,41 @@ static void filho(int p, int v)
 	exit(erros > 0 ? 1 : 0);
 }
 
+/* le a apuracao e devolve o numero que vem depois de "TOTAL: " */
+static long ler_total(void)
+{
+	char buf[1024];
+	char *p;
+	ssize_t n;
+	int fd;
+
+	fd = open(DISPOSITIVO, O_RDONLY);
+	if (fd < 0)
+		return -1;
+	n = read(fd, buf, sizeof(buf) - 1);
+	close(fd);
+	if (n <= 0)
+		return -1;
+	buf[n] = '\0';
+	p = strstr(buf, "TOTAL: ");
+	if (p == NULL)
+		return -1;
+	return atol(p + 7);
+}
+
 int main(int argc, char *argv[])
 {
 	int procs = 4, votos = 25000;
 	int fd, p, status, falhou = 0;
+	struct urna_stats antes, depois;
+	long total, esperado;
+	unsigned long long validos;
 
 	if (argc == 3) {
 		procs = atoi(argv[1]);
 		votos = atoi(argv[2]);
 	}
+	esperado = (long)procs * votos;
 
 	fd = open(DISPOSITIVO, O_RDWR);
 	if (fd < 0) {
@@ -60,8 +86,9 @@ int main(int argc, char *argv[])
 		perror("zerar/abrir");
 		return 1;
 	}
+	ioctl(fd, URNA_GET_STATS, &antes);
 
-	printf("%d processos x %d votos = %d votos\n", procs, votos, procs * votos);
+	printf("%d processos x %d votos = %ld votos\n", procs, votos, esperado);
 	/* esvazia o buffer do printf antes do fork, senao cada filho imprime de novo */
 	fflush(stdout);
 	for (p = 0; p < procs; p++) {
@@ -83,10 +110,19 @@ int main(int argc, char *argv[])
 	}
 
 	ioctl(fd, URNA_ENCERRAR);
+	ioctl(fd, URNA_GET_STATS, &depois);
 	close(fd);
 
-	if (falhou) {
-		printf("FALHOU: algum filho teve voto recusado\n");
+	/* confere por dois caminhos: a apuracao (read) e as estatisticas (ioctl) */
+	total = ler_total();
+	validos = depois.votos_validos - antes.votos_validos;
+	printf("TOTAL na apuracao: %ld\n", total);
+	printf("votos_validos novos: %llu\n", validos);
+
+	if (falhou)
+		printf("algum filho teve voto recusado\n");
+	if (falhou || total != esperado || validos != (unsigned long long)esperado) {
+		printf("FALHOU\n");
 		return 1;
 	}
 	printf("OK\n");
