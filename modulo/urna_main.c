@@ -198,11 +198,16 @@ static int __init urna_init(void)
 		goto erro_classe;
 	}
 
+	ret = urna_proc_criar();
+	if (ret < 0) goto erro_dispositivo;
+
 	pr_info("urna: carregada, major %d minor %d, %d candidatos e %d eleitores\n",
 		MAJOR(urna.devnum), MINOR(urna.devnum), candidatos, max_eleitores);
 	return 0;
 
 	//Se algo falhou, desfaz só o que já foi feito, na ordem inversa
+erro_dispositivo:
+	device_destroy(urna.classe, urna.devnum);
 erro_classe:
 	class_destroy(urna.classe);
 erro_cdev:
@@ -217,6 +222,7 @@ erro_bitmap:
 static void __exit urna_exit(void)
 {
 	//Ordem inversa do init
+	urna_proc_remover();
 	device_destroy(urna.classe, urna.devnum);
 	class_destroy(urna.classe);
 	cdev_del(&urna.cdev);
