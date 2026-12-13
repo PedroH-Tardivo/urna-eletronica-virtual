@@ -50,6 +50,7 @@ static const struct file_operations urna_fops = {
 	.owner = THIS_MODULE, //rmmod é recusado com o /dev/urna aberto
 	.open = urna_open,
 	.release = urna_release,
+	.unlocked_ioctl = urna_ioctl,
 };
 
 static int __init urna_init(void)

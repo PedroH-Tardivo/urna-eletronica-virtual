@@ -3,7 +3,6 @@ Descrição: Interface ioctl da urna eletrônica. Define os comandos de controle
 constantes e estrutura de estatísticas trocadas entre o módulo e os programas de usuário.
 
 Autor: Leonardo Hideki Gen Sato
-Data de criação: 11/12/2026
 */
 
 #ifndef URNA_IOCTL_H
