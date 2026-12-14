@@ -8,7 +8,7 @@ Autor: Guilherme Fiuza
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <fcntl.h> //open e O_NONBLOCK
+#include <fcntl.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include "urna_ioctl.h"
@@ -19,7 +19,7 @@ static void uso(void)
 {
 	printf("uso: urna_cli <comando>\n");
 	printf("  votar ELEITOR CANDIDATO   (candidato 0 = branco)\n");
-	printf("  apurar [--nb]\n");
+	printf("  apurar\n");
 	printf("  abrir | encerrar | zerar\n");
 	printf("  candidatos N\n");
 	printf("  periodo SEGUNDOS          (0 = sem limite)\n");
@@ -55,15 +55,13 @@ static int votar(int eleitor, int candidato)
 	return 0;
 }
 
-static int apurar(int sem_esperar)
+static int apurar(void)
 {
 	char buf[256];
-	int fd, flags = O_RDONLY;
+	int fd;
 	ssize_t n;
 
-	if (sem_esperar) //--nb: o read não dorme, dá EAGAIN
-		flags |= O_NONBLOCK;
-	fd = abrir_dispositivo(flags);
+	fd = abrir_dispositivo(O_RDONLY);
 
 	//Lê até o read devolver 0 (fim) ou -1 (erro)
 	while ((n = read(fd, buf, sizeof(buf))) > 0)
@@ -131,7 +129,7 @@ int main(int argc, char *argv[])
 	if (strcmp(argv[1], "votar") == 0 && argc == 4)
 		return votar(atoi(argv[2]), atoi(argv[3])); //texto vira 0; o módulo valida
 	if (strcmp(argv[1], "apurar") == 0)
-		return apurar(argc == 3 && strcmp(argv[2], "--nb") == 0); //1 se veio --nb
+		return apurar();
 	if (strcmp(argv[1], "abrir") == 0)
 		return comando(URNA_ABRIR, NULL, "abrir");
 	if (strcmp(argv[1], "encerrar") == 0)
