@@ -99,6 +99,7 @@ long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
         
         urna.estado = URNA_ENCERRADA;
         urna.fim = ktime_get();
+        urna.stats.duracao_ms = ktime_ms_delta(urna.fim, urna.inicio);
         pr_info("urna: votacao encerrada\n");
         break;
 
