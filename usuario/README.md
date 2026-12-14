@@ -35,7 +35,8 @@ Faz uma operação por vez: abre o `/dev/urna`, chama `write`, `read` ou `ioctl`
 ./urna_cli ioctl_invalido            # manda um ioctl que não existe (usado nos testes)
 ```
 
-Quando dá certo, imprime `voto registrado` ou `<comando>: ok`. Quando o módulo recusa,
+Quando dá certo, `votar` imprime `voto registrado`, `apurar` e `stats` imprimem os dados
+e os outros comandos imprimem `<comando>: ok`. Quando o módulo recusa,
 o `perror` mostra o motivo e o programa sai com código 1. Exemplo:
 
 ```

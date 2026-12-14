@@ -41,7 +41,7 @@ O código de saída do script é 0 só se todos passaram.
 | 13 | read com a urna aberta não mostra parcial | `ESTADO: ABERTA` e nenhum `CANDIDATO` |
 | 15 | ioctl desconhecido | `Inappropriate ioctl for device` |
 | 16 | concorrência | `urna_stress 4 25000` dá `OK` 5 vezes seguidas |
-| 17 | estatísticas coerentes | `abertos_agora: 1` e `votos_validos` maior que 0 |
+| 17 | estatísticas coerentes | `abertos_agora: 1`, `votos_validos` maior que 0 e a linha `duracao_ms` com um número |
 | 18 | zerar limpa o bitmap | depois de zerar, o eleitor 1 vota de novo |
 | 21 | período com a urna fechada | `periodo 2` dá `ok` |
 | 22 | voto dentro do prazo | `voto registrado` |

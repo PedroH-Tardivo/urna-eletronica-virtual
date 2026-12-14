@@ -22,6 +22,8 @@ FECHADA  -------------->  ABERTA  ------------------>  ENCERRADA
 - **ABERTA**: recebe votos. O resultado fica escondido (só aparece o total).
 - **ENCERRADA**: não recebe mais votos e o resultado é liberado.
 
+O `URNA_ZERAR` também funciona com a urna FECHADA (ela continua FECHADA); só é recusado com a urna ABERTA.
+
 Um voto é o texto `ELEITOR CANDIDATO` escrito no `/dev/urna`. O candidato `0` é o voto em branco.
 Cada eleitor só vota uma vez: o módulo guarda um bitmap com 1 bit por eleitor.
 
