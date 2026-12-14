@@ -3,16 +3,21 @@
 #   sudo ./testar.sh
 # Antes compilar: make na pasta modulo e na pasta usuario.
 #
+# Cada teste imprime OK ou FALHOU e no fim mostra quantos passaram.
+# O script carrega e descarrega o módulo sozinho (insmod/rmmod).
+#
 # Autor: Guilherme Fiuza
 
 #Mensagens de erro em inglês, para o grep funcionar em qualquer VM
 export LC_ALL=C
 cd "$(dirname "$0")" #vai para a pasta do script
 
+#Caminhos do módulo e dos programas, relativos à pasta testes
 MOD=../modulo/urna.ko
 CLI=../usuario/urna_cli
 STRESS=../usuario/urna_stress
 
+#Contadores de testes que passaram e que falharam
 ok=0
 falhou=0
 
@@ -43,6 +48,7 @@ votar() {
 	echo "$1" > /dev/urna
 }
 
+#Confere se pode rodar: precisa de root (insmod) e dos arquivos compilados
 if [ "$(id -u)" -ne 0 ]; then #0 = root
 	echo "rode com sudo"
 	exit 1
@@ -52,6 +58,7 @@ if [ ! -f $MOD ] || [ ! -x $CLI ] || [ ! -x $STRESS ]; then #-f: existe; -x: exe
 	exit 1
 fi
 
+#Começa sempre do mesmo jeito: sem o módulo carregado e com o log limpo
 rmmod urna 2>/dev/null #se ficou carregada de antes
 dmesg -C #limpa o log para o teste 25
 
@@ -134,6 +141,7 @@ resultado "20 carregar e descarregar 10 vezes" $erro
 ! dmesg | grep -qiE "bug|oops|warning" #-i: maiúscula ou minúscula; -E: | é "ou"
 resultado "25 dmesg sem BUG, Oops ou WARNING" $?
 
+#Resumo final
 echo
 echo "passaram: $ok   falharam: $falhou"
 [ $falhou -eq 0 ] #vira o código de saída do script
