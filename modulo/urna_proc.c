@@ -1,10 +1,11 @@
 /*
 Descrição: Cria o arquivo /proc/urna, que mostra o estado da urna em texto: estado atual,
-número de candidatos, contadores de uso, recusas por motivo e, quando a votação não está
-aberta, a contagem de votos por candidato (cat /proc/urna).
+número de candidatos, contadores de uso, recusas por motivo, período de votação e, quando
+a votação não está aberta, a contagem de votos por candidato (cat /proc/urna).
 Enquanto a votação está aberta, a contagem fica escondida para não revelar resultado parcial.
 O arquivo também aceita escrita, só pelo root:
     echo "candidatos=N" > /proc/urna    muda o número de candidatos (só com a urna fechada)
+    echo "periodo=N" > /proc/urna       muda o período de votação em segundos (só com a urna fechada)
     echo "zerar_stats" > /proc/urna     zera os contadores de uso
 
 Autor: Leonardo Hideki Gen Sato
@@ -19,8 +20,13 @@ Autor: Leonardo Hideki Gen Sato
 #include <linux/uaccess.h>  //copy_from_user
 #include "urna_internal.h"
 
-//Chamada a cada leitura do /proc/urna: monta o texto que o cat vai mostrar.
-//O seq_file cuida de buffer e de ler em pedaços, por isso só usamos seq_printf
+/*
+Chamada a cada leitura do /proc/urna: monta o texto que o cat vai mostrar.
+O seq_file cuida de buffer e de ler em pedaços, por isso só usamos seq_printf
+Entrada: m - seq_file onde o texto é escrito
+         v - não usado (usado só por arquivos com vários registros)
+Saída: 0 se deu certo, -ERESTARTSYS se um sinal interrompeu a espera pelo mutex
+*/
 static int urna_proc_mostrar(struct seq_file *m, void *v){
     struct urna_stats *s = &urna.stats;
     s64 falta_ms;
@@ -37,6 +43,7 @@ static int urna_proc_mostrar(struct seq_file *m, void *v){
 		restante = (falta_ms + 999) / 1000; //+999: arredonda para cima
 	}
 
+    //Uma informação por linha, no formato "nome: valor"
     seq_printf(m, "estado: %s\n", urna_nome_estado(urna.estado));
     seq_printf(m, "candidatos: %d\n", urna.num_candidatos);
     seq_printf(m, "max_eleitores: %d\n", urna.max_eleitores);
@@ -59,10 +66,18 @@ static int urna_proc_mostrar(struct seq_file *m, void *v){
     return 0;
 }
 
-//Configuração, um comando por vez:
-//echo candidatos=5 > /proc/urna
-//echo periodo=60 > /proc/urna
-//echo zerar_stats > /proc/urna
+/*
+Configuração, um comando por vez:
+echo candidatos=5 > /proc/urna
+echo periodo=60 > /proc/urna
+echo zerar_stats > /proc/urna
+Entrada: f - arquivo aberto (não usado)
+         buf - texto escrito pelo usuário
+         n - tamanho do texto
+         pos - posição no arquivo (não usada)
+Saída: n se o comando foi aceito, -EINVAL comando ou valor inválido,
+       -EBUSY urna não está FECHADA, -EFAULT buf inválido, -ERESTARTSYS sinal na espera
+*/
 static ssize_t urna_proc_escrever(struct file *f, const char __user *buf, size_t n, loff_t *pos){
     char texto[32];
     unsigned long long abertos;
@@ -78,11 +93,13 @@ static ssize_t urna_proc_escrever(struct file *f, const char __user *buf, size_t
     if(mutex_lock_interruptible(&urna.lock)) return -ERESTARTSYS;
     urna_verifica_prazo();
 
+    //Descobre qual comando foi escrito
     if(sscanf(texto, "candidatos=%d", &valor) == 1){
         //A função valida estado e limites. Em sucesso, devolve n para o write terminar certo
         ret = urna_mudar_candidatos(valor);
         if (ret == 0) ret = n;
     } else if (sscanf(texto, "periodo=%d", &valor) == 1) {
+		//Mesma ideia do candidatos=N, com a função do período
 		ret = urna_mudar_periodo(valor);
 		if (ret == 0)
 			ret = n;
@@ -93,6 +110,7 @@ static ssize_t urna_proc_escrever(struct file *f, const char __user *buf, size_t
         memset(&urna.stats, 0, sizeof(urna.stats));
         urna.stats.abertos_agora = abertos;
     } else{
+        //Nenhum comando conhecido
         ret = -EINVAL;
     }
 
@@ -100,7 +118,12 @@ static ssize_t urna_proc_escrever(struct file *f, const char __user *buf, size_t
     return ret;
 }
 
-//Chamada no open do /proc/urna. single_open serve para arquivos pequenos em que a função de mostrar gera tudo de uma vez
+/*
+Chamada no open do /proc/urna. single_open serve para arquivos pequenos em que a função de mostrar gera tudo de uma vez
+Entrada: inode - inode do /proc/urna (não usado)
+         f - arquivo que está sendo aberto
+Saída: 0 se deu certo ou -ENOMEM se não conseguiu alocar o buffer
+*/
 static int urna_proc_abrir(struct inode *inode, struct file *f)
 {
     return single_open(f, urna_proc_mostrar, NULL);
@@ -115,14 +138,22 @@ static const struct proc_ops urna_proc_ops = {
     .proc_release = single_release, //libera o que o single_open alocou
 };
 
-//Cria o /proc/urna. Chamada no init do módulo
+/*
+Cria o /proc/urna. Chamada no init do módulo
+Entrada: nenhuma
+Saída: 0 se criou, -ENOMEM se o proc_create falhou
+*/
 int urna_proc_criar(void){
     //0644: todos leem, só o root escreve
     if(!proc_create("urna", 0644, NULL, &urna_proc_ops)) return -ENOMEM;
     return 0;
 }
 
-//Remove o /proc/urna. Chamada no exit do módulo, antes de liberar o resto
+/*
+Remove o /proc/urna. Chamada no exit do módulo, antes de liberar o resto
+Entrada: nenhuma
+Saída: nenhuma
+*/
 void urna_proc_remover(void){
     remove_proc_entry("urna", NULL); //NULL: direto no /proc
 }

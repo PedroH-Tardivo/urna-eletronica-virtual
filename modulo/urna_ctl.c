@@ -3,13 +3,16 @@ Descrição: Implementa os comandos de controle de votação (URNA_ABRIR, URNA_E
 que alteram os estados da urna: Fechada -> Aberta -> Encerrada -> Fechada
 A urna só passa para o estado de Fechada após URNA_ZERAR, impedindo que ela possa ser aberta com os
 valores da votação anterior, o que afetaria no resultado da nova abertura.
+Também trata URNA_SET_CANDIDATOS, URNA_GET_STATS e URNA_SET_PERIODO, e a verificação
+do fim do período de votação (urna_verifica_prazo), usada pelos outros arquivos do módulo.
 
-Significado dos erros no padrão POSix:
+Significado dos erros no padrão POSIX:
 -ERESTARTSYS: Syscall bloqueada foi interrompida
 -EBUSY: Dispositivo já está sendo utilizado
 -EINVAL: Parâmetros inválidos
 -ENOTTY: Comando não conhecido ou que não tem no driver
--EFAULT: falah ao copiar dados entre kernel e espaço de usuário
+-EFAULT: falha ao copiar dados entre kernel e espaço de usuário
+
 Autor: Leonardo Hideki Gen Sato
 */
 
@@ -22,7 +25,13 @@ Autor: Leonardo Hideki Gen Sato
 #include <linux/uaccess.h>
 #include "urna_internal.h"
 
-//Altera o número de candidatos. Por isso, quemc hama já deve ter pegado o mutex
+/*
+Altera o número de candidatos. Por isso, quem chama já deve ter pegado o mutex.
+Usada pelo ioctl URNA_SET_CANDIDATOS e pelo "candidatos=N" do /proc/urna.
+Entrada: n - novo número de candidatos
+Saída: 0 se mudou, -EBUSY se a urna não está FECHADA,
+       -EINVAL se n está fora de 2..MAX_CANDIDATOS
+*/
 int urna_mudar_candidatos(int n){
     //A quantidade de candidatos só pode ser alterada com a urna fechada
     if(urna.estado != URNA_FECHADA){
@@ -36,7 +45,13 @@ int urna_mudar_candidatos(int n){
     return 0;
 }
 
-//Muda o período de votação. Tem que ser chamada com o mutex pego.
+/*
+Muda o período de votação. Tem que ser chamada com o mutex pego.
+Usada pelo ioctl URNA_SET_PERIODO e pelo "periodo=N" do /proc/urna.
+Entrada: segundos - duração da votação em segundos (0 = sem limite)
+Saída: 0 se mudou, -EBUSY se a urna não está FECHADA,
+       -EINVAL se segundos está fora de 0..MAX_PERIODO
+*/
 int urna_mudar_periodo(int segundos){
     if(urna.estado != URNA_FECHADA) return -EBUSY;
     if(segundos < 0 || segundos > MAX_PERIODO) return -EINVAL;
@@ -44,12 +59,17 @@ int urna_mudar_periodo(int segundos){
     return 0;
 }
 
-//Confere se o período de votação já acabou e, se acabou, encerra.
-//Não usamos timer: toda função que mexe na urna chama esta antes,
-//com o mutex pego.
+/*
+Confere se o período de votação já acabou e, se acabou, encerra.
+Não usamos timer: toda função que mexe na urna chama esta antes,
+com o mutex pego.
+Entrada: nenhuma (usa urna.inicio e urna.periodo_s)
+Saída: nenhuma (pode mudar urna.estado para URNA_ENCERRADA)
+*/
 void urna_verifica_prazo(void)
 {
 	s64 passou_ms;
+	//Só tem prazo se a urna está aberta e o período não é 0 (sem limite)
 	if (urna.estado != URNA_ABERTA || urna.periodo_s == 0)
 		return;
 	passou_ms = ktime_ms_delta(ktime_get(), urna.inicio); //ktime_get: tempo desde o boot
@@ -62,6 +82,15 @@ void urna_verifica_prazo(void)
 }
 
 
+/*
+Trata os comandos ioctl do /dev/urna (campo .unlocked_ioctl do urna_fops).
+Entrada: f - arquivo aberto (não usado)
+         comando - um dos comandos URNA_* do urna_ioctl.h
+         arg - endereço no espaço do usuário: um int para SET_CANDIDATOS e SET_PERIODO,
+               uma struct urna_stats para GET_STATS; nos outros comandos não é usado
+Saída: 0 se deu certo ou o erro: -EBUSY, -EINVAL, -ENOTTY, -EFAULT ou -ERESTARTSYS
+       (o significado de cada um está no cabeçalho deste arquivo)
+*/
 long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
     struct urna_stats copia; //guarda as estatísticas do momento na pilha do kernel
     int valor = 0;
@@ -89,14 +118,14 @@ long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
         urna.inicio = ktime_get(); //base do prazo e da duração
         pr_info("urna: votacao aberta\n");
         break;
-        
+
     case URNA_ENCERRAR:
     //Só vai deixar encerrar se a urna estiver aberta
         if(urna.estado != URNA_ABERTA){
             retorno = -EINVAL;
             break;
         }
-        
+
         urna.estado = URNA_ENCERRADA;
         urna.fim = ktime_get();
         urna.stats.duracao_ms = ktime_ms_delta(urna.fim, urna.inicio);
@@ -124,6 +153,7 @@ long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
         break;
 
     case URNA_SET_PERIODO:
+		//Valor copiado do usuário no começo; a função valida estado e limite
 		retorno = urna_mudar_periodo(valor);
 		break;
 
@@ -131,8 +161,9 @@ long urna_ioctl(struct file *f, unsigned int comando, unsigned long arg){
         //Copia dos valores dentro do lock para garantir que eles sejam consistentes
         copia = urna.stats;
         break;
-    
+
     default:
+        //Comando que a urna não conhece
         retorno = -ENOTTY;
     }
 
